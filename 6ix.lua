@@ -2470,11 +2470,13 @@ do
 		State.ShopLoopId += 1; State.EggLoopId += 1; State.EquipBestLoopId += 1; State.MergeAllLoopId += 1
 		if OriginalRewardShow and type(Mods.RewardScreen) == "table" then pcall(function() Mods.RewardScreen.show = OriginalRewardShow end) end
 		Style.CollectLunaAcrylic()
-		for eff in pairs(Style.AcrylicEffects) do if eff and eff.Parent then pcall(eff.Destroy, eff) end end
-		for part in pairs(Style.AcrylicParts) do if part and part.Parent then pcall(part.Destroy, part) end end
+		for eff in pairs(Style.AcrylicEffects) do if eff and eff.Parent then pcall(function() eff.Enabled = false end) end end
+		for part in pairs(Style.AcrylicParts) do if part and part.Parent then pcall(function() part.LocalTransparencyModifier = 1; part.Transparency = 1; part.Parent = nil end) end end
 		if Style.NotifyGui and Style.NotifyGui.Parent then pcall(Style.NotifyGui.Destroy, Style.NotifyGui) end
 		local gui = Style.LunaRootGui or Style.FindLunaGui({ State.Window, State.StatusLabel, State.RainParagraph, State.AutoEggToggle })
 		if gui then
+			local mf = Style.ResolveLunaMainFrame(gui)
+			if mf then pcall(function() mf.Visible = false end) end
 			if gui:IsA("ScreenGui") then pcall(function() gui.Enabled = false end)
 			elseif gui:IsA("GuiObject") then pcall(function() gui.Visible = false end) end
 			task.delay(0.3, function() if gui and gui.Parent then pcall(function() gui.Parent = nil end) end end)
