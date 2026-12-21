@@ -11,7 +11,14 @@ local LunaSource = game:HttpGet("https://raw.githubusercontent.com/Nebula-Softwo
 local LunaLoader = assert(loadstring(LunaSource))
 
 if type(makefolder) == "function" then
-	local canWriteWorkspace = pcall(makefolder, "6ix_Config")
+	local okMake, resMake = pcall(makefolder, "6ix_Config")
+	local canWriteWorkspace = okMake and (resMake ~= false)
+	if canWriteWorkspace and type(isfolder) == "function" then
+		local okIs, isDir = pcall(isfolder, "6ix_Config")
+		if not okIs or not isDir then
+			canWriteWorkspace = false
+		end
+	end
 	if not canWriteWorkspace and type(setfenv) == "function" then
 		local baseEnv = (type(getgenv) == "function" and getgenv()) or getfenv(0)
 		local safeEnv = setmetatable({
@@ -283,6 +290,7 @@ local SelectedSellIntervalLabel = "5s (Default)"
 local SelectedShopLimitLabel = "1x (New Unlocks)"
 local SelectedEggIntervalLabel = "Normal (1.0s)"
 local CurrentMenuBindName = "K"
+local Window = nil
 
 --// ==========================================
 --// 4. SHARED HELPERS
@@ -2891,7 +2899,9 @@ local function ApplyLoadedConfig(data)
 
 	if type(data.MenuBind) == "string" and Enum.KeyCode[data.MenuBind] then
 		CurrentMenuBindName = data.MenuBind
-		Window.Bind = Enum.KeyCode[data.MenuBind]
+		if Window then
+			Window.Bind = Enum.KeyCode[data.MenuBind]
+		end
 		if UIControls.MenuBind and type(UIControls.MenuBind.Set) == "function" then
 			local ok = pcall(UIControls.MenuBind.Set, UIControls.MenuBind, data.MenuBind)
 			if not ok then
@@ -3038,7 +3048,7 @@ end
 --// ==========================================
 --// 14. LUNA UI SETUP
 --// ==========================================
-local Window = Luna:CreateWindow({
+Window = Luna:CreateWindow({
 	Name = SCRIPT_NAME,
 	Subtitle = "v3.5",
 	LogoID = nil,
@@ -3736,4 +3746,3 @@ if AUTO_OPEN_DISCORD_ON_START then
 		end
 	end)
 end
-```
