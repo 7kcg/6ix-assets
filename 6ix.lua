@@ -1484,6 +1484,8 @@ end
 --// ==========================================
 --// 9. AUTO BUY SHOP LOGIC (HARVEST / WATER / SEEDS)
 --// ==========================================
+Settings.AntiAFK = true
+
 local ShopOwnedPermanent = {}
 local ShopBlockedIds = {}
 
@@ -1955,8 +1957,70 @@ local function ToggleAutoEggPerKeybind()
 end
 
 --// ==========================================
---// 11. RAIN / WEATHER EVENT TRACKER (WITH 30s ALERT)
+--// 11. RAIN TRACKER & ANTI-AFK
 --// ==========================================
+local VirtualUser = nil
+pcall(function()
+	VirtualUser = game:GetService("VirtualUser")
+end)
+
+local AntiAfkConn = nil
+local AntiAfkLoopId = 0
+
+local function TriggerAntiAfk()
+	if IsUnloaded or not Settings.AntiAFK then return end
+	local ok = false
+	if VirtualUser then
+		ok = pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton2(Vector2.new())
+		end)
+	end
+	if not ok then
+		pcall(function()
+			local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if hum and not hum.Sit then
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+		end)
+	end
+end
+
+local function StopAntiAfk()
+	AntiAfkLoopId += 1
+	if AntiAfkConn then
+		pcall(function()
+			AntiAfkConn:Disconnect()
+		end)
+		AntiAfkConn = nil
+	end
+end
+
+local function StartAntiAfk()
+	StopAntiAfk()
+	if IsUnloaded or not Settings.AntiAFK then return end
+
+	pcall(function()
+		AntiAfkConn = LocalPlayer.Idled:Connect(function()
+			TriggerAntiAfk()
+		end)
+	end)
+
+	local myId = AntiAfkLoopId
+	task.spawn(function()
+		while not IsUnloaded and Settings.AntiAFK and AntiAfkLoopId == myId do
+			local waited = 0
+			while not IsUnloaded and Settings.AntiAFK and AntiAfkLoopId == myId and waited < 720 do
+				task.wait(2)
+				waited += 2
+			end
+			if not IsUnloaded and Settings.AntiAFK and AntiAfkLoopId == myId then
+				TriggerAntiAfk()
+			end
+		end
+	end)
+end
+
 local function GetRainStatus()
 	local worldTime = ReplicatedStorage:FindFirstChild("WorldTime")
 	if not (okWorldDayNight and WorldDayNight and worldTime) then
@@ -3352,6 +3416,7 @@ local function CaptureCurrentConfig()
 		EggIntervalLabel = SelectedEggIntervalLabel,
 		AutoEquipBest = Settings.AutoEquipBest,
 		AutoMergeAll = Settings.AutoMergeAll,
+		AntiAFK = Settings.AntiAFK,
 		MenuBind = CurrentMenuBindName,
 		Binds = binds
 	}
@@ -3409,6 +3474,7 @@ local function ApplyLoadedConfig(data)
 	end
 	Settings.AutoEquipBest = boolVal(data.AutoEquipBest, false)
 	Settings.AutoMergeAll = boolVal(data.AutoMergeAll, false)
+	Settings.AntiAFK = boolVal(data.AntiAFK, true)
 
 	SetToggleVisual(UIControls.RainNotify, Settings.RainNotify)
 	SetToggleVisual(UIControls.AutoHarvest, Settings.AutoHarvest)
@@ -3436,6 +3502,7 @@ local function ApplyLoadedConfig(data)
 	SetToggleVisual(AutoEggToggle, Settings.AutoEgg)
 	SetToggleVisual(UIControls.EggNotify, Settings.EggNotify)
 	SetDropdownVisual(UIControls.EggInterval, SelectedEggIntervalLabel)
+	SetToggleVisual(UIControls.AntiAFK, Settings.AntiAFK)
 
 	if type(data.MenuBind) == "string" and Enum.KeyCode[data.MenuBind] then
 		CurrentMenuBindName = data.MenuBind
@@ -3484,6 +3551,7 @@ local function ApplyLoadedConfig(data)
 	if Settings.AutoMergeAll then StartMergeAllLoop() else MergeAllLoopId += 1 end
 	if Settings.AutoClaimPlaytime then StartPlaytimeLoop() else PlaytimeLoopId += 1 end
 	if Settings.AutoEgg then StartAutoEggLoop() else EggLoopId += 1 end
+	if Settings.AntiAFK then StartAntiAfk() else StopAntiAfk() end
 
 	IsApplyingConfig = false
 end
@@ -4268,6 +4336,20 @@ SettingsTab:CreateButton({
 
 SettingsTab:CreateSection("Script")
 
+UIControls.AntiAFK = SettingsTab:CreateToggle({
+	Name = "Anti-AFK (No Idle Kick)",
+	Description = nil,
+	CurrentValue = Settings.AntiAFK,
+	Callback = function(Value)
+		Settings.AntiAFK = Value
+		if Value then
+			StartAntiAfk()
+		else
+			StopAntiAfk()
+		end
+	end
+}, "Toggle_AntiAFK")
+
 SettingsTab:CreateButton({
 	Name = "Unload Script",
 	Description = nil,
@@ -4288,6 +4370,8 @@ SettingsTab:CreateButton({
 		Settings.AutoEgg = false
 		Settings.AutoEquipBest = false
 		Settings.AutoMergeAll = false
+		Settings.AntiAFK = false
+		StopAntiAfk()
 		FarmLoopId += 1
 		PlaytimeLoopId += 1
 		RebirthLoopId += 1
@@ -4315,6 +4399,7 @@ StatusLabel = SettingsTab:CreateLabel({
 UpdateConfigUI()
 ApplyCleanStyle({ Window, SettingsTab, FarmingTab, UpgradesTab, PetsTab, StatusLabel, RainParagraph, AutoEggToggle })
 StartRainTrackerLoop()
+StartAntiAfk()
 
 task.delay(0.25, function()
 	if IsUnloaded then return end
