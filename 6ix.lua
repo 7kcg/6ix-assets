@@ -138,6 +138,14 @@ local okPlaytimeCfg, PlaytimeRewardsConfig = pcall(function()
 	return require(ReplicatedStorage:WaitForChild("PlaytimeRewardsConfig", 5))
 end)
 
+local okPlacementGrid, PlacementGrid = pcall(function()
+	return require(ReplicatedStorage:WaitForChild("PlacementGrid", 5))
+end)
+
+local okSprinklerRanges, SprinklerRanges = pcall(function()
+	return require(ReplicatedStorage:WaitForChild("SprinklerRanges", 5))
+end)
+
 local PotatoDesigns = ReplicatedStorage:FindFirstChild("PotatoDesigns")
 
 --// Option Maps
@@ -190,28 +198,83 @@ local EggIntervalMap = {
 }
 
 local SeedOptions = {
-	"Auto (Any Crop)",
+	"Auto (Best Crop)",
+	"Galaxy Potato",
 	"Celestial Potato",
 	"Mythic Potato",
-	"God Potato",
+	"Storm Potato",
 	"Phoenix Potato",
-	"Galaxy Potato",
+	"Ultraviolet Potato",
 	"Emerald Potato",
+	"Infrared Potato",
 	"Frost Potato",
 	"Golden Potato",
-	"Potato"
+	"Sweet Potato",
+	"Potato",
+	"God Potato"
 }
 
 local SeedIdMap = {
+	["Galaxy Potato"] = "GalaxyPotato",
 	["Celestial Potato"] = "CelestialPotato",
 	["Mythic Potato"] = "MythicPotato",
 	["God Potato"] = "GodPotato",
+	["Storm Potato"] = "StormPotato",
 	["Phoenix Potato"] = "PhoenixPotato",
-	["Galaxy Potato"] = "GalaxyPotato",
+	["Ultraviolet Potato"] = "UltravioletPotato",
 	["Emerald Potato"] = "EmeraldPotato",
+	["Infrared Potato"] = "InfraredPotato",
 	["Frost Potato"] = "FrostPotato",
 	["Golden Potato"] = "GoldenPotato",
+	["Sweet Potato"] = "SweetPotato",
 	["Potato"] = "Potato"
+}
+
+local SeedPriorityMap = {
+	["AdminPotato"] = 2000,
+	["GammaPotato"] = 1500,
+	["PrismPotato"] = 1300,
+	["GalaxyPotato"] = 1200,
+	["CelestialPotato"] = 1100,
+	["MythicPotato"] = 1000,
+	["GodPotato"] = 950,
+	["StormPotato"] = 900,
+	["PhoenixPotato"] = 800,
+	["UltravioletPotato"] = 700,
+	["EmeraldPotato"] = 600,
+	["InfraredPotato"] = 500,
+	["FrostPotato"] = 400,
+	["GoldenPotato"] = 300,
+	["SweetPotato"] = 200,
+	["Potato"] = 100
+}
+
+if okShopCfg and ShopConfig and type(ShopConfig.ITEMS) == "table" then
+	for idx, item in ipairs(ShopConfig.ITEMS) do
+		if type(item) == "table" and item.category == "Seeds" and type(item.id) == "string" then
+			if not SeedPriorityMap[item.id] then
+				local p = tonumber(item.price) or 0
+				SeedPriorityMap[item.id] = 100 + (p > 0 and (math.log10(p + 1) * 180) or idx)
+			end
+		end
+	end
+end
+
+local FallbackSprinklerBoost = {
+	BasicSprinkler = 1,
+	QualitySprinkler = 1.25,
+	SuperSprinkler = 1.5,
+	GoldenSprinkler = 2,
+	SunriseSprinkler = 2,
+	DiamondSprinkler = 2.5,
+	MegaSprinkler = 3,
+	StormSprinkler = 3.5,
+	EmberSprinkler = 4,
+	RainCloudSprinkler = 5,
+	MythicSprinkler = 6,
+	StarfallSprinkler = 7,
+	GalaxySprinkler = 8,
+	GodSprinkler = 10
 }
 
 local ShopLimitOptions = {
@@ -236,7 +299,10 @@ local Settings = {
 	-- Farm
 	AutoHarvest = false,
 	AutoPlant = false,
-	SelectedSeed = "Auto (Any Crop)",
+	AutoUpgradeCrops = false,
+	SelectedSeed = "Auto (Best Crop)",
+	AutoPlaceSprinklers = false,
+	AutoUpgradeSprinklers = false,
 
 	-- Rewards
 	AutoClaimPlaytime = false,
@@ -254,6 +320,8 @@ local Settings = {
 	AutoBuyHarvest = false,
 	AutoBuyWater = false,
 	AutoBuySeeds = false,
+	BuyOnlyBestPotato = true,
+	UnlimitedPotatoBuy = false,
 	ShopBuyLimit = 1,
 	ShopCheckInterval = 2,
 
@@ -315,6 +383,48 @@ local function IsCrop(itemId, tool)
 	end
 
 	return false
+end
+
+local function GetSeedPriority(itemId, tool)
+	if type(itemId) == "string" and SeedPriorityMap[itemId] then
+		return SeedPriorityMap[itemId]
+	end
+	if tool then
+		local t = tonumber(tool:GetAttribute("Tier"))
+		if t then return 1000 + t end
+	end
+	return 50
+end
+
+local function GetSprinklerPower(itemId)
+	if type(itemId) ~= "string" then return 0 end
+
+	if okSprinklerRanges and SprinklerRanges then
+		if type(SprinklerRanges.Legacy) == "table" and SprinklerRanges.Legacy[itemId] then
+			itemId = SprinklerRanges.Legacy[itemId]
+		end
+		if type(SprinklerRanges.GrowBoost) == "table" and type(SprinklerRanges.GrowBoost[itemId]) == "number" then
+			return SprinklerRanges.GrowBoost[itemId]
+		end
+		if type(SprinklerRanges[itemId]) == "number" then
+			return FallbackSprinklerBoost[itemId] or 1
+		end
+	end
+
+	return FallbackSprinklerBoost[itemId] or 0
+end
+
+local function IsSprinklerItem(itemId)
+	if type(itemId) ~= "string" then return false end
+	if okSprinklerRanges and SprinklerRanges then
+		if type(SprinklerRanges.Legacy) == "table" and SprinklerRanges.Legacy[itemId] then
+			return true
+		end
+		if type(SprinklerRanges[itemId]) == "number" then
+			return true
+		end
+	end
+	return FallbackSprinklerBoost[itemId] ~= nil
 end
 
 local function GetMyCash()
@@ -408,7 +518,12 @@ local function FindSeedTool()
 								return obj
 							end
 						else
-							table.insert(candidates, { tool = obj, qty = qty, equipped = (container == char) })
+							table.insert(candidates, {
+								tool = obj,
+								priority = GetSeedPriority(itemId, obj),
+								qty = qty,
+								equipped = (container == char)
+							})
 						end
 					end
 				end
@@ -418,6 +533,9 @@ local function FindSeedTool()
 
 	if #candidates > 0 then
 		table.sort(candidates, function(a, b)
+			if a.priority ~= b.priority then
+				return a.priority > b.priority
+			end
 			if a.equipped ~= b.equipped then
 				return a.equipped
 			end
@@ -427,6 +545,33 @@ local function FindSeedTool()
 	end
 
 	return nil
+end
+
+local function FindBestSprinklerTool()
+	local char = LocalPlayer.Character
+	local bp = LocalPlayer:FindFirstChild("Backpack")
+
+	local bestTool, bestId, bestPower = nil, nil, 0
+	for _, container in ipairs({ char, bp }) do
+		if container then
+			for _, obj in ipairs(container:GetChildren()) do
+				if obj:IsA("Tool") then
+					local itemId = obj:GetAttribute("ItemId")
+					local qty = obj:GetAttribute("Quantity") or 0
+					if itemId and qty > 0 and IsSprinklerItem(itemId) then
+						local pwr = GetSprinklerPower(itemId)
+						if pwr > bestPower or (pwr == bestPower and container == char) then
+							bestPower = pwr
+							bestId = itemId
+							bestTool = obj
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestTool, bestId, bestPower
 end
 
 local function EquipToolSafe(tool)
@@ -445,12 +590,17 @@ local function EquipToolSafe(tool)
 end
 
 --// ==========================================
---// 5. AUTO HARVEST & AUTO PLANT LOGIC
+--// 5. AUTO HARVEST, AUTO PLANT, CROP UPGRADE & SPRINKLERS
 --// ==========================================
 local HarvestCooldown = {}
 local PlantCooldown = {}
+local CropReplaceCooldown = {}
+local CropReplaceTries = {}
+local SprinklerPlotCooldown = {}
 local CachedMyTiles = {}
 local LastTileScan = 0
+local CachedSprinklerPlots = {}
+local LastPlotScan = 0
 
 local function GetMyFarmTiles()
 	local now = os.clock()
@@ -474,6 +624,48 @@ local function GetMyFarmTiles()
 	end
 
 	return CachedMyTiles
+end
+
+local function GetMySprinklerPlots()
+	local now = os.clock()
+	if now - LastPlotScan < 15 and #CachedSprinklerPlots > 0 then
+		return CachedSprinklerPlots
+	end
+
+	if not (okPlacementGrid and PlacementGrid and type(PlacementGrid.snap) == "function") then
+		return CachedSprinklerPlots
+	end
+
+	LastPlotScan = now
+	table.clear(CachedSprinklerPlots)
+
+	local myTiles = GetMyFarmTiles()
+	if #myTiles == 0 then return CachedSprinklerPlots end
+
+	local uid = LocalPlayer.UserId
+	local seenKeys = {}
+
+	for _, tile in ipairs(myTiles) do
+		if tile.Parent and tile:GetAttribute("Tillable") ~= false then
+			local gx = tile:GetAttribute("GridX")
+			local gz = tile:GetAttribute("GridZ")
+			if gx == nil or gz == nil or (gx % 5 == 0 and gz % 5 == 0) then
+				local okS, snappedCF, gridKey, centerTile = pcall(PlacementGrid.snap, "farm", tile.Position, 0, "BasicSprinkler")
+				if okS and snappedCF and gridKey and not seenKeys[gridKey] then
+					if not centerTile or (centerTile:GetAttribute("OwnerUserId") == uid and centerTile:GetAttribute("LandOwned") == true) then
+						seenKeys[gridKey] = true
+						table.insert(CachedSprinklerPlots, {
+							gridKey = gridKey,
+							pos = snappedCF.Position,
+							centerTile = centerTile
+						})
+					end
+				end
+			end
+		end
+	end
+
+	return CachedSprinklerPlots
 end
 
 local function GetCropPosition(crop)
@@ -512,7 +704,7 @@ local function DoHarvestStep()
 			if not cd or now > cd then
 				local cpos = GetCropPosition(crop)
 				if cpos then
-					local d = (Vector2.new(cpos.X - myPos.X, cpos.Z - myPos.Z)).Magnitude
+					local d = (cpos - myPos).Magnitude
 					if canTP or d <= 18 then
 						if d < nearestDist then
 							nearestDist = d
@@ -593,7 +785,7 @@ local function DoPlantStep()
 		if tile.Parent and tile:GetAttribute("Tilled") == true and not tile:GetAttribute("Planted") then
 			local cd = PlantCooldown[tile]
 			if not cd or now > cd then
-				local d = (Vector2.new(tile.Position.X - myPos.X, tile.Position.Z - myPos.Z)).Magnitude
+				local d = (tile.Position - myPos).Magnitude
 				if canTP or d <= 14 then
 					if d < nearestDist then
 						nearestDist = d
@@ -616,7 +808,7 @@ local function DoPlantStep()
 		if canTP then
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.CFrame = CFrame.new(nearestTile.Position + Vector3.new(0, 3.5, 0))
-			task.wait(0.12)
+			task.wait(0.1)
 		else
 			return false
 		end
@@ -632,13 +824,13 @@ local function DoPlantStep()
 
 	for _, tile in ipairs(myTiles) do
 		if IsUnloaded or IsSellingNow or IsShoppingNow or not Settings.AutoPlant then break end
-		if burstCount >= 18 then break end
+		if burstCount >= 28 then break end
 		if (seedTool:GetAttribute("Quantity") or 0) <= 0 then break end
 
 		if tile.Parent and tile:GetAttribute("Tilled") == true and not tile:GetAttribute("Planted") then
 			local cd = PlantCooldown[tile]
 			if not cd or os.clock() > cd then
-				local d = Vector2.new(tile.Position.X - curPos.X, tile.Position.Z - curPos.Z).Magnitude
+				local d = (tile.Position - curPos).Magnitude
 				if d <= 13.5 then
 					PlantCooldown[tile] = os.clock() + 1.5
 					pcall(function()
@@ -646,7 +838,7 @@ local function DoPlantStep()
 					end)
 					plantedAny = true
 					burstCount += 1
-					task.wait(0.03)
+					task.wait(0.02)
 				end
 			end
 		end
@@ -655,9 +847,245 @@ local function DoPlantStep()
 	return plantedAny
 end
 
+local function DoCropUpgradeStep()
+	if not Settings.AutoUpgradeCrops then
+		return false
+	end
+
+	local cropsFolder = workspace:FindFirstChild("Crops")
+	local replaceRemote = ReplicatedStorage:FindFirstChild("ReplaceCrop")
+	if not (cropsFolder and replaceRemote and replaceRemote:IsA("RemoteEvent")) then
+		return false
+	end
+
+	local seedTool = FindSeedTool()
+	if not seedTool then
+		return false
+	end
+
+	local bestId = seedTool:GetAttribute("ItemId")
+	if not bestId then
+		return false
+	end
+
+	local bestPrio = GetSeedPriority(bestId, seedTool)
+	local isManualSeed = SeedIdMap[Settings.SelectedSeed] ~= nil
+
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp then return false end
+
+	local canTP = not (hum and hum.Sit)
+	local now = os.clock()
+	local uid = LocalPlayer.UserId
+	local myPos = hrp.Position
+
+	local nearestCrop, nearestPos, nearestDist = nil, nil, math.huge
+	local lowestPlantedPrio = math.huge
+
+	for _, crop in ipairs(cropsFolder:GetChildren()) do
+		if crop:GetAttribute("Owner") == uid and crop:GetAttribute("PlantedAt") ~= nil then
+			if not (Settings.AutoHarvest and crop:GetAttribute("Ready") == true) then
+				local cd = CropReplaceCooldown[crop]
+				if not cd or now > cd then
+					local plantedId = crop:GetAttribute("CropId") or "Potato"
+					if plantedId ~= bestId then
+						local plantedPrio = GetSeedPriority(plantedId, nil)
+						if isManualSeed or plantedPrio < bestPrio then
+							local cpos = GetCropPosition(crop)
+							if cpos then
+								local d = (cpos - myPos).Magnitude
+								if canTP or d <= 19 then
+									if plantedPrio < lowestPlantedPrio or (plantedPrio == lowestPlantedPrio and d < nearestDist) then
+										lowestPlantedPrio = plantedPrio
+										nearestDist = d
+										nearestCrop = crop
+										nearestPos = cpos
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not nearestCrop then
+		return false
+	end
+
+	if not EquipToolSafe(seedTool) then
+		return false
+	end
+
+	if nearestDist > 16 then
+		if canTP then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(nearestPos + Vector3.new(0, 3.5, 0))
+			task.wait(0.12)
+		else
+			return false
+		end
+	end
+
+	if IsUnloaded or IsSellingNow or IsShoppingNow or not Settings.AutoUpgradeCrops then
+		return false
+	end
+
+	local curPos = hrp.Position
+	local replacedAny = false
+	local burstCount = 0
+
+	for _, crop in ipairs(cropsFolder:GetChildren()) do
+		if IsUnloaded or IsSellingNow or IsShoppingNow or not Settings.AutoUpgradeCrops then break end
+		if burstCount >= 22 then break end
+		if (seedTool:GetAttribute("Quantity") or 0) <= 0 then break end
+		if seedTool.Parent ~= char then break end
+
+		if crop.Parent and crop:GetAttribute("Owner") == uid and crop:GetAttribute("PlantedAt") ~= nil then
+			if not (Settings.AutoHarvest and crop:GetAttribute("Ready") == true) then
+				local cd = CropReplaceCooldown[crop]
+				if not cd or os.clock() > cd then
+					local plantedId = crop:GetAttribute("CropId") or "Potato"
+					if plantedId ~= bestId then
+						local plantedPrio = GetSeedPriority(plantedId, nil)
+						if isManualSeed or plantedPrio < bestPrio then
+							local cpos = GetCropPosition(crop)
+							if cpos then
+								local d = (cpos - curPos).Magnitude
+								if d <= 18 then
+									local tries = (CropReplaceTries[crop] or 0) + 1
+									CropReplaceTries[crop] = tries
+									CropReplaceCooldown[crop] = os.clock() + (tries >= 2 and 30 or 2.2)
+									pcall(function()
+										replaceRemote:FireServer(crop)
+									end)
+									replacedAny = true
+									burstCount += 1
+									task.wait(0.03)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return replacedAny
+end
+
+local function DoSprinklerStep()
+	if not (Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers) then
+		return false
+	end
+
+	local placeRemote = ReplicatedStorage:FindFirstChild("PlaceItem")
+	if not (placeRemote and placeRemote:IsA("RemoteEvent")) then
+		return false
+	end
+
+	if LocalPlayer:GetAttribute("DataLoaded") == false or LocalPlayer:GetAttribute("FarmReady") == false then
+		return false
+	end
+
+	local tool, itemId, bestPower = FindBestSprinklerTool()
+	if not tool or bestPower <= 0 then
+		return false
+	end
+
+	local plots = GetMySprinklerPlots()
+	if #plots == 0 then
+		return false
+	end
+
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp then return false end
+
+	local canTP = not (hum and hum.Sit)
+	local uid = LocalPlayer.UserId
+	local placedMap = {}
+	local placedFolder = workspace:FindFirstChild("Placed")
+	if placedFolder then
+		for _, obj in ipairs(placedFolder:GetChildren()) do
+			if obj:GetAttribute("Owner") == uid then
+				local gk = obj:GetAttribute("GridKey")
+				if gk and IsSprinklerItem(obj:GetAttribute("ItemId")) then
+					placedMap[gk] = obj
+				end
+			end
+		end
+	end
+
+	local now = os.clock()
+	local myPos = hrp.Position
+	local bestCandidate = nil
+	local bestExistingPower = math.huge
+	local bestDist = math.huge
+
+	for _, plot in ipairs(plots) do
+		local cd = SprinklerPlotCooldown[plot.gridKey]
+		if not cd or now > cd then
+			local existing = placedMap[plot.gridKey]
+			local existingPower = existing and GetSprinklerPower(existing:GetAttribute("ItemId")) or 0
+
+			local wantsPlace = (existing == nil and Settings.AutoPlaceSprinklers)
+				or (existing ~= nil and existingPower < bestPower and Settings.AutoUpgradeSprinklers)
+
+			if wantsPlace then
+				local d = (plot.pos - myPos).Magnitude
+				if canTP or d <= 24 then
+					if existingPower < bestExistingPower or (existingPower == bestExistingPower and d < bestDist) then
+						bestExistingPower = existingPower
+						bestDist = d
+						bestCandidate = {
+							plot = plot,
+							existing = existing
+						}
+					end
+				end
+			end
+		end
+	end
+
+	if not bestCandidate then
+		return false
+	end
+
+	if not EquipToolSafe(tool) then
+		return false
+	end
+
+	local targetPos = bestCandidate.plot.pos
+	if (targetPos - hrp.Position).Magnitude > 22 then
+		if canTP then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 4, 0))
+			task.wait(0.14)
+		else
+			return false
+		end
+	end
+
+	if IsUnloaded or IsSellingNow or IsShoppingNow or not (Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers) then
+		return false
+	end
+
+	SprinklerPlotCooldown[bestCandidate.plot.gridKey] = os.clock() + 2.5
+	pcall(function()
+		placeRemote:FireServer(itemId, targetPos, 0, bestCandidate.existing)
+	end)
+
+	return true
+end
+
 local function EnsureFarmLoop()
 	if IsUnloaded then return end
-	if not (Settings.AutoHarvest or Settings.AutoPlant) then
+	if not (Settings.AutoHarvest or Settings.AutoPlant or Settings.AutoUpgradeCrops or Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers) then
 		FarmLoopId += 1
 		return
 	end
@@ -666,7 +1094,7 @@ local function EnsureFarmLoop()
 	local myId = FarmLoopId
 
 	task.spawn(function()
-		while not IsUnloaded and (Settings.AutoHarvest or Settings.AutoPlant) and FarmLoopId == myId do
+		while not IsUnloaded and (Settings.AutoHarvest or Settings.AutoPlant or Settings.AutoUpgradeCrops or Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers) and FarmLoopId == myId do
 			if IsSellingNow or IsShoppingNow then
 				task.wait(0.25)
 			else
@@ -676,9 +1104,19 @@ local function EnsureFarmLoop()
 					didWork = DoHarvestStep()
 				end
 
+				if not IsUnloaded and not IsSellingNow and not IsShoppingNow and (Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers) then
+					local placedSprinkler = DoSprinklerStep()
+					didWork = didWork or placedSprinkler
+				end
+
 				if not IsUnloaded and not IsSellingNow and not IsShoppingNow and Settings.AutoPlant then
 					local planted = DoPlantStep()
 					didWork = didWork or planted
+				end
+
+				if not IsUnloaded and not IsSellingNow and not IsShoppingNow and Settings.AutoUpgradeCrops then
+					local upgraded = DoCropUpgradeStep()
+					didWork = didWork or upgraded
 				end
 
 				task.wait(didWork and 0.1 or 0.45)
@@ -1043,7 +1481,6 @@ local function StartAutoSellLoop()
 		end
 	end)
 end
-
 --// ==========================================
 --// 9. AUTO BUY SHOP LOGIC (HARVEST / WATER / SEEDS)
 --// ==========================================
@@ -1089,10 +1526,15 @@ local function GetShopItemsToBuy()
 	end
 
 	local myCash = GetMyCash()
+	local seedCandidates = {}
+	local farmBusy = Settings.AutoHarvest or Settings.AutoPlant or Settings.AutoUpgradeCrops or Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers
+	local maxBatch = (Settings.UnlimitedPotatoBuy and farmBusy) and 25 or 10
 
 	for _, item in ipairs(ShopConfig.ITEMS) do
 		if type(item) == "table" and item.id and IsShopItemEnabled(item.category) and not ShopBlockedIds[item.id] then
 			if ShopConfig.ARCHIVED and ShopConfig.ARCHIVED[item.id] then
+				ShopBlockedIds[item.id] = true
+			elseif item.robux or item.devProduct or item.gamepass or (item.currency and item.currency ~= "Gold" and item.currency ~= "Cash") then
 				ShopBlockedIds[item.id] = true
 			else
 				local okVis, vis = pcall(ShopConfig.visible, LocalPlayer, item)
@@ -1100,19 +1542,54 @@ local function GetShopItemsToBuy()
 
 				if (not okVis or vis == true) and (not okLock or locked == false) then
 					local owned = GetOwnedItemCount(item.id)
-					local limit = (item.category == "Harvest") and 1 or Settings.ShopBuyLimit
+					local okP, price = pcall(ShopConfig.priceFor, LocalPlayer, item.price, item)
+					price = (okP and type(price) == "number") and price or (tonumber(item.price) or 0)
 
-					if item.category == "Harvest" and (ShopOwnedPermanent[item.id] or owned >= 1) then
-						ShopOwnedPermanent[item.id] = true
-					elseif owned < limit then
-						local okP, price = pcall(ShopConfig.priceFor, LocalPlayer, item.price, item)
-						price = (okP and type(price) == "number") and price or (tonumber(item.price) or 0)
-
+					if item.category == "Seeds" then
 						if price >= 0 and myCash >= price then
-							table.insert(toBuy, { id = item.id, cat = item.category, price = price })
+							local isUnlimited = Settings.UnlimitedPotatoBuy == true
+							if isUnlimited or owned < Settings.ShopBuyLimit then
+								local batch = isUnlimited and maxBatch or math.max(1, math.min(maxBatch, Settings.ShopBuyLimit - owned))
+								if price > 0 then
+									batch = math.min(batch, math.floor(myCash / price))
+								end
+								if batch >= 1 then
+									table.insert(seedCandidates, {
+										id = item.id,
+										cat = item.category,
+										price = price,
+										prio = GetSeedPriority(item.id, nil),
+										batch = batch
+									})
+								end
+							end
+						end
+					else
+						local limit = (item.category == "Harvest") and 1 or Settings.ShopBuyLimit
+						if item.category == "Harvest" and (ShopOwnedPermanent[item.id] or owned >= 1) then
+							ShopOwnedPermanent[item.id] = true
+						elseif owned < limit and price >= 0 and myCash >= price then
+							table.insert(toBuy, { id = item.id, cat = item.category, price = price, batch = 1 })
 						end
 					end
 				end
+			end
+		end
+	end
+
+	if #seedCandidates > 0 then
+		table.sort(seedCandidates, function(a, b)
+			if a.prio ~= b.prio then
+				return a.prio > b.prio
+			end
+			return a.price > b.price
+		end)
+
+		if Settings.BuyOnlyBestPotato then
+			table.insert(toBuy, seedCandidates[1])
+		else
+			for _, sc in ipairs(seedCandidates) do
+				table.insert(toBuy, sc)
 			end
 		end
 	end
@@ -1158,23 +1635,49 @@ local function RunShopAutoBuyPass()
 	for idx, entry in ipairs(items) do
 		if IsUnloaded then break end
 
-		local ok, success, reason = pcall(shopRequest.InvokeServer, shopRequest, "BuyItem", entry.id)
+		local batchCount = math.max(1, tonumber(entry.batch) or 1)
+		local boughtCount = 0
 
-		if ok and not success and NeedsRetry(reason) and not IsUnloaded then
-			task.wait(0.75)
-			ok, success, reason = pcall(shopRequest.InvokeServer, shopRequest, "BuyItem", entry.id)
-		end
+		for step = 1, batchCount do
+			if IsUnloaded or not IsShopItemEnabled(entry.cat) then break end
+			if entry.price > 0 and GetMyCash() < entry.price then break end
 
-		if ok and success then
-			if entry.cat == "Harvest" then
-				ShopOwnedPermanent[entry.id] = true
+			local ok, success, reason = pcall(shopRequest.InvokeServer, shopRequest, "BuyItem", entry.id)
+
+			if ok and not success and NeedsRetry(reason) and not IsUnloaded then
+				task.wait(0.75)
+				ok, success, reason = pcall(shopRequest.InvokeServer, shopRequest, "BuyItem", entry.id)
 			end
 
+			if ok and success then
+				boughtCount += 1
+				if entry.cat == "Harvest" then
+					ShopOwnedPermanent[entry.id] = true
+					break
+				end
+				if step < batchCount then
+					task.wait(0.12)
+				end
+			else
+				if ok and type(reason) == "string" then
+					local rl = string.lower(reason)
+					if string.find(rl, "already own") then
+						ShopOwnedPermanent[entry.id] = true
+					elseif string.find(rl, "archived") or string.find(rl, "unavailable") or string.find(rl, "not for sale") or string.find(rl, "robux") then
+						ShopBlockedIds[entry.id] = true
+					end
+				end
+				break
+			end
+		end
+
+		if boughtCount > 0 then
+			local amountTag = boughtCount > 1 and (tostring(boughtCount) .. "x ") or ""
 			if ShopStatusParagraph then
 				pcall(function()
 					ShopStatusParagraph:Set({
 						Title = "Last Auto-Bought",
-						Text = entry.id .. " (" .. entry.cat .. ")"
+						Text = amountTag .. entry.id .. " (" .. entry.cat .. ")"
 					})
 				end)
 			end
@@ -1183,19 +1686,12 @@ local function RunShopAutoBuyPass()
 				Title = "Auto Buy",
 				Icon = "shopping_cart",
 				ImageSource = "Material",
-				Content = "Bought " .. entry.id .. "!"
+				Content = "Bought " .. amountTag .. entry.id .. "!"
 			})
-		elseif ok and type(reason) == "string" then
-			local rl = string.lower(reason)
-			if string.find(rl, "already own") then
-				ShopOwnedPermanent[entry.id] = true
-			elseif string.find(rl, "archived") or string.find(rl, "unavailable") or string.find(rl, "not for sale") then
-				ShopBlockedIds[entry.id] = true
-			end
 		end
 
 		if idx < #items and not IsUnloaded then
-			task.wait(0.8)
+			task.wait(0.5)
 		end
 	end
 
@@ -1221,8 +1717,14 @@ local function EnsureShopLoop()
 		while not IsUnloaded and (Settings.AutoBuyHarvest or Settings.AutoBuyWater or Settings.AutoBuySeeds) and ShopLoopId == myId do
 			RunShopAutoBuyPass()
 
+			local farmBusy = Settings.AutoHarvest or Settings.AutoPlant or Settings.AutoUpgradeCrops or Settings.AutoPlaceSprinklers or Settings.AutoUpgradeSprinklers
+			local waitSec = Settings.ShopCheckInterval
+			if Settings.AutoBuySeeds and Settings.UnlimitedPotatoBuy then
+				waitSec = farmBusy and 5.0 or 0.6
+			end
+
 			local waited = 0
-			while not IsUnloaded and (Settings.AutoBuyHarvest or Settings.AutoBuyWater or Settings.AutoBuySeeds) and ShopLoopId == myId and waited < Settings.ShopCheckInterval do
+			while not IsUnloaded and (Settings.AutoBuyHarvest or Settings.AutoBuyWater or Settings.AutoBuySeeds) and ShopLoopId == myId and waited < waitSec do
 				task.wait(0.25)
 				waited += 0.25
 			end
@@ -1566,6 +2068,7 @@ end)
 local SectionTitles = {
 	["Weather"] = true,
 	["Auto Farm"] = true,
+	["Auto Sprinklers"] = true,
 	["Auto Sell"] = true,
 	["Rebirth"] = true,
 	["Auto Buy Shop"] = true,
@@ -2828,7 +3331,10 @@ local function CaptureCurrentConfig()
 		RainNotify = Settings.RainNotify,
 		AutoHarvest = Settings.AutoHarvest,
 		AutoPlant = Settings.AutoPlant,
+		AutoUpgradeCrops = Settings.AutoUpgradeCrops,
 		SelectedSeed = Settings.SelectedSeed,
+		AutoPlaceSprinklers = Settings.AutoPlaceSprinklers,
+		AutoUpgradeSprinklers = Settings.AutoUpgradeSprinklers,
 		AutoClaimPlaytime = Settings.AutoClaimPlaytime,
 		AutoRebirth = Settings.AutoRebirth,
 		AutoSell = Settings.AutoSell,
@@ -2837,6 +3343,8 @@ local function CaptureCurrentConfig()
 		AutoBuyHarvest = Settings.AutoBuyHarvest,
 		AutoBuyWater = Settings.AutoBuyWater,
 		AutoBuySeeds = Settings.AutoBuySeeds,
+		BuyOnlyBestPotato = Settings.BuyOnlyBestPotato,
+		UnlimitedPotatoBuy = Settings.UnlimitedPotatoBuy,
 		ShopLimitLabel = SelectedShopLimitLabel,
 		SelectedEgg = Settings.SelectedEgg,
 		AutoEgg = Settings.AutoEgg,
@@ -2861,9 +3369,16 @@ local function ApplyLoadedConfig(data)
 	Settings.RainNotify = boolVal(data.RainNotify, Settings.RainNotify)
 	Settings.AutoHarvest = boolVal(data.AutoHarvest, false)
 	Settings.AutoPlant = boolVal(data.AutoPlant, false)
+	Settings.AutoUpgradeCrops = boolVal(data.AutoUpgradeCrops, false)
 	if type(data.SelectedSeed) == "string" and data.SelectedSeed ~= "" then
-		Settings.SelectedSeed = data.SelectedSeed
+		if data.SelectedSeed == "Auto (Any Crop)" then
+			Settings.SelectedSeed = "Auto (Best Crop)"
+		else
+			Settings.SelectedSeed = data.SelectedSeed
+		end
 	end
+	Settings.AutoPlaceSprinklers = boolVal(data.AutoPlaceSprinklers, false)
+	Settings.AutoUpgradeSprinklers = boolVal(data.AutoUpgradeSprinklers, false)
 	Settings.AutoClaimPlaytime = boolVal(data.AutoClaimPlaytime, false)
 	Settings.AutoRebirth = boolVal(data.AutoRebirth, false)
 	Settings.AutoSell = boolVal(data.AutoSell, false)
@@ -2877,6 +3392,8 @@ local function ApplyLoadedConfig(data)
 	Settings.AutoBuyHarvest = boolVal(data.AutoBuyHarvest, false)
 	Settings.AutoBuyWater = boolVal(data.AutoBuyWater, false)
 	Settings.AutoBuySeeds = boolVal(data.AutoBuySeeds, false)
+	Settings.BuyOnlyBestPotato = boolVal(data.BuyOnlyBestPotato, true)
+	Settings.UnlimitedPotatoBuy = boolVal(data.UnlimitedPotatoBuy, false)
 	if type(data.ShopLimitLabel) == "string" and ShopLimitMap[data.ShopLimitLabel] then
 		SelectedShopLimitLabel = data.ShopLimitLabel
 		Settings.ShopBuyLimit = ShopLimitMap[data.ShopLimitLabel]
@@ -2896,7 +3413,10 @@ local function ApplyLoadedConfig(data)
 	SetToggleVisual(UIControls.RainNotify, Settings.RainNotify)
 	SetToggleVisual(UIControls.AutoHarvest, Settings.AutoHarvest)
 	SetToggleVisual(UIControls.AutoPlant, Settings.AutoPlant)
+	SetToggleVisual(UIControls.AutoUpgradeCrops, Settings.AutoUpgradeCrops)
 	SetDropdownVisual(UIControls.SeedSelect, Settings.SelectedSeed)
+	SetToggleVisual(UIControls.AutoPlaceSprinklers, Settings.AutoPlaceSprinklers)
+	SetToggleVisual(UIControls.AutoUpgradeSprinklers, Settings.AutoUpgradeSprinklers)
 	SetToggleVisual(UIControls.AutoSell, Settings.AutoSell)
 	SetInputVisual(UIControls.SellKeep, Settings.SellKeepAmount)
 	SetDropdownVisual(UIControls.SellInterval, SelectedSellIntervalLabel)
@@ -2905,6 +3425,8 @@ local function ApplyLoadedConfig(data)
 	SetToggleVisual(UIControls.BuyHarvest, Settings.AutoBuyHarvest)
 	SetToggleVisual(UIControls.BuyWater, Settings.AutoBuyWater)
 	SetToggleVisual(UIControls.BuySeeds, Settings.AutoBuySeeds)
+	SetToggleVisual(UIControls.BuyOnlyBestPotato, Settings.BuyOnlyBestPotato)
+	SetToggleVisual(UIControls.UnlimitedPotatoBuy, Settings.UnlimitedPotatoBuy)
 	SetDropdownVisual(UIControls.ShopLimit, SelectedShopLimitLabel)
 
 	SetToggleVisual(UIControls.AutoEquipBest, Settings.AutoEquipBest)
@@ -3159,6 +3681,16 @@ UIControls.AutoPlant = FarmingTab:CreateToggle({
 	end
 }, "Toggle_AutoPlant")
 
+UIControls.AutoUpgradeCrops = FarmingTab:CreateToggle({
+	Name = "Auto Upgrade Crops",
+	Description = nil,
+	CurrentValue = Settings.AutoUpgradeCrops,
+	Callback = function(Value)
+		Settings.AutoUpgradeCrops = Value
+		EnsureFarmLoop()
+	end
+}, "Toggle_AutoUpgradeCrops")
+
 UIControls.SeedSelect = FarmingTab:CreateDropdown({
 	Name = "Seed To Plant",
 	Description = nil,
@@ -3170,6 +3702,28 @@ UIControls.SeedSelect = FarmingTab:CreateDropdown({
 		Settings.SelectedSeed = type(Option) == "table" and Option[1] or Option
 	end
 }, "Dropdown_SeedSelect")
+
+FarmingTab:CreateSection("Auto Sprinklers")
+
+UIControls.AutoPlaceSprinklers = FarmingTab:CreateToggle({
+	Name = "Auto Place Sprinklers",
+	Description = nil,
+	CurrentValue = Settings.AutoPlaceSprinklers,
+	Callback = function(Value)
+		Settings.AutoPlaceSprinklers = Value
+		EnsureFarmLoop()
+	end
+}, "Toggle_AutoPlaceSprinklers")
+
+UIControls.AutoUpgradeSprinklers = FarmingTab:CreateToggle({
+	Name = "Auto Upgrade Sprinklers",
+	Description = nil,
+	CurrentValue = Settings.AutoUpgradeSprinklers,
+	Callback = function(Value)
+		Settings.AutoUpgradeSprinklers = Value
+		EnsureFarmLoop()
+	end
+}, "Toggle_AutoUpgradeSprinklers")
 
 FarmingTab:CreateSection("Auto Sell")
 
@@ -3296,6 +3850,24 @@ UIControls.BuySeeds = UpgradesTab:CreateToggle({
 		EnsureShopLoop()
 	end
 }, "Toggle_BuySeeds")
+
+UIControls.BuyOnlyBestPotato = UpgradesTab:CreateToggle({
+	Name = "Buy Only Best Potato",
+	Description = nil,
+	CurrentValue = Settings.BuyOnlyBestPotato,
+	Callback = function(Value)
+		Settings.BuyOnlyBestPotato = Value
+	end
+}, "Toggle_BuyOnlyBestPotato")
+
+UIControls.UnlimitedPotatoBuy = UpgradesTab:CreateToggle({
+	Name = "Unlimited Potato Buy",
+	Description = nil,
+	CurrentValue = Settings.UnlimitedPotatoBuy,
+	Callback = function(Value)
+		Settings.UnlimitedPotatoBuy = Value
+	end
+}, "Toggle_UnlimitedPotatoBuy")
 
 UIControls.ShopLimit = UpgradesTab:CreateDropdown({
 	Name = "Buy Limit (Water & Seeds)",
@@ -3703,12 +4275,16 @@ SettingsTab:CreateButton({
 		IsUnloaded = true
 		Settings.AutoHarvest = false
 		Settings.AutoPlant = false
+		Settings.AutoUpgradeCrops = false
+		Settings.AutoPlaceSprinklers = false
+		Settings.AutoUpgradeSprinklers = false
 		Settings.AutoClaimPlaytime = false
 		Settings.AutoRebirth = false
 		Settings.AutoSell = false
 		Settings.AutoBuyHarvest = false
 		Settings.AutoBuyWater = false
 		Settings.AutoBuySeeds = false
+		Settings.UnlimitedPotatoBuy = false
 		Settings.AutoEgg = false
 		Settings.AutoEquipBest = false
 		Settings.AutoMergeAll = false
