@@ -1,4 +1,3 @@
-```lua
 --// 0. Script & Discord Config
 local SCRIPT_NAME = "6ix"
 local SCRIPT_LOGO_ID = "136842429497731" -- Roblox-ID ("123..."), direkter PNG-Link ("https://...") oder lokale Datei ("6ix_logo.png")
