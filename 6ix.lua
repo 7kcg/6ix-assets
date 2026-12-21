@@ -2259,17 +2259,22 @@ local function ReplaceButtonFingerprintBadge(titleLabel)
 	if not cfg then return end
 
 	local row = titleLabel.Parent
+	local foundListParent = false
 	while row and row.Parent and row.Parent:IsA("GuiObject") do
 		if row.Parent:FindFirstChildWhichIsA("UIListLayout") then
+			foundListParent = true
 			break
 		end
 		row = row.Parent
 	end
-	if not (row and row:IsA("GuiObject")) then return end
+	if not foundListParent or not (row and row:IsA("GuiObject")) then return end
+	if row:IsA("ScrollingFrame") or row.AbsoluteSize.Y <= 0 or row.AbsoluteSize.Y > 85 then return end
 
 	for _, desc in ipairs(SafeGetDescendants(row)) do
 		if desc:IsA("ImageLabel") then
-			if desc.Size.X.Offset <= 40 or desc.AbsoluteSize.X <= 40 then
+			local w = desc.AbsoluteSize.X > 0 and desc.AbsoluteSize.X or desc.Size.X.Offset
+			local h = desc.AbsoluteSize.Y > 0 and desc.AbsoluteSize.Y or desc.Size.Y.Offset
+			if w <= 40 and h <= 40 then
 				desc.Visible = false
 				desc.ImageTransparency = 1
 				if not HookedHomeObjs[desc] then
@@ -2411,13 +2416,16 @@ local function AttachUnbindButtonForLabel(titleLabel)
 	if not entry then return end
 
 	local row = titleLabel.Parent
+	local foundListParent = false
 	while row and row.Parent and row.Parent:IsA("GuiObject") do
 		if row.Parent:FindFirstChildWhichIsA("UIListLayout") then
+			foundListParent = true
 			break
 		end
 		row = row.Parent
 	end
-	if not (row and row:IsA("GuiObject")) then return end
+	if not foundListParent or not (row and row:IsA("GuiObject")) then return end
+	if row:IsA("ScrollingFrame") or row.AbsoluteSize.Y <= 0 or row.AbsoluteSize.Y > 85 then return end
 	if row:FindFirstChild("UnbindBtn") then return end
 
 	local keyLabel = nil
@@ -2603,9 +2611,19 @@ local function ApplyCleanStyle(refTables)
 					if obj:IsA("TextLabel") then
 						if UnboundBindEntries[obj.Text] then
 							pcall(AttachUnbindButtonForLabel, obj)
+							task.delay(0.15, function()
+								if not IsUnloaded and obj.Parent then
+									pcall(AttachUnbindButtonForLabel, obj)
+								end
+							end)
 						end
 						if ButtonBadgeConfig[obj.Text] then
 							pcall(ReplaceButtonFingerprintBadge, obj)
+							task.delay(0.15, function()
+								if not IsUnloaded and obj.Parent then
+									pcall(ReplaceButtonFingerprintBadge, obj)
+								end
+							end)
 						end
 					end
 
