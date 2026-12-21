@@ -14,6 +14,7 @@ for _, obj in ipairs(Lighting:GetChildren()) do PreLunaSnapshot.Lighting[obj] = 
 if workspace.CurrentCamera then
 	for _, obj in ipairs(workspace.CurrentCamera:GetChildren()) do PreLunaSnapshot.Camera[obj] = true end
 end
+if type(getgenv) == "function" then pcall(function() getgenv().ConfirmLuna = true end) end
 
 --// 1. Load Luna UI (mit Schutz gegen System32 / Access-Denied-Fehler)
 local LunaSource = game:HttpGet("https://raw.githubusercontent.com/Nebula-Softworks/Luna-Interface-Suite/refs/heads/main/source.lua", true)
@@ -140,8 +141,61 @@ local State = {
 	SelectedEggIntervalLabel = "Normal (1.0s)", CurrentMenuBindName = "H", Window = nil
 }
 
-local function Notify(title, icon, content)
-	Luna:Notification({ Title = title, Icon = icon, ImageSource = "Material", Content = tostring(content) })
+local Style
+
+local function Notify(title, _icon, content)
+	if State.IsUnloaded then return end
+	task.spawn(function()
+		local parentTarget = nil
+		if type(gethui) == "function" then
+			local ok, hui = pcall(gethui)
+			if ok and hui then parentTarget = hui end
+		end
+		if not parentTarget then parentTarget = CoreGui end
+		if not (Style.NotifyHolder and Style.NotifyHolder.Parent) then
+			local sg = Instance.new("ScreenGui")
+			sg.Name = "SixNotifications"; sg.ResetOnSpawn = false; sg.DisplayOrder = 999999; sg.IgnoreGuiInset = true
+			if not pcall(function() sg.Parent = parentTarget end) then
+				local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+				if pgui then sg.Parent = pgui end
+			end
+			local holder = Instance.new("Frame")
+			holder.Name = "Holder"; holder.BackgroundTransparency = 1
+			holder.AnchorPoint = Vector2.new(1, 1); holder.Position = UDim2.new(1, -18, 1, -18)
+			holder.Size = UDim2.new(0, 290, 1, -36); holder.Parent = sg
+			local layout = Instance.new("UIListLayout")
+			layout.SortOrder = Enum.SortOrder.LayoutOrder; layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+			layout.Padding = UDim.new(0, 8); layout.Parent = holder
+			Style.NotifyGui = sg; Style.NotifyHolder = holder
+		end
+		if not (Style.NotifyHolder and Style.NotifyHolder.Parent) then return end
+
+		local card = Instance.new("Frame")
+		card.BackgroundColor3 = Style.ThemeColors.BgMid; card.BackgroundTransparency = 0.06; card.BorderSizePixel = 0
+		card.Size = UDim2.new(1, 0, 0, 0); card.AutomaticSize = Enum.AutomaticSize.Y
+		local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 8); corner.Parent = card
+		local stroke = Instance.new("UIStroke"); stroke.Color = Style.ThemeColors.Accent; stroke.Transparency = 0.45; stroke.Thickness = 1; stroke.Parent = card
+		local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.PaddingRight = UDim.new(0, 12); pad.PaddingTop = UDim.new(0, 9); pad.PaddingBottom = UDim.new(0, 9); pad.Parent = card
+		local list = Instance.new("UIListLayout"); list.SortOrder = Enum.SortOrder.LayoutOrder; list.Padding = UDim.new(0, 3); list.Parent = card
+
+		local tLbl = Instance.new("TextLabel")
+		tLbl.LayoutOrder = 1; tLbl.BackgroundTransparency = 1; tLbl.Size = UDim2.new(1, 0, 0, 16)
+		tLbl.TextXAlignment = Enum.TextXAlignment.Left; tLbl.Text = tostring(title or SCRIPT_NAME)
+		tLbl.TextColor3 = Style.ThemeColors.Accent; tLbl.TextSize = 13
+		if Style.MontserratBold then tLbl.FontFace = Style.MontserratBold else tLbl.Font = Enum.Font.GothamBold end
+		tLbl.Parent = card
+
+		local cLbl = Instance.new("TextLabel")
+		cLbl.LayoutOrder = 2; cLbl.BackgroundTransparency = 1; cLbl.Size = UDim2.new(1, 0, 0, 0)
+		cLbl.AutomaticSize = Enum.AutomaticSize.Y; cLbl.TextWrapped = true
+		cLbl.TextXAlignment = Enum.TextXAlignment.Left; cLbl.Text = tostring(content or "")
+		cLbl.TextColor3 = Style.ThemeColors.TextMain; cLbl.TextSize = 12
+		if Style.MontserratMedium then cLbl.FontFace = Style.MontserratMedium else cLbl.Font = Enum.Font.GothamMedium end
+		cLbl.Parent = card
+
+		card.Parent = Style.NotifyHolder
+		task.delay(3.2, function() if card and card.Parent then pcall(card.Destroy, card) end end)
+	end)
 end
 
 local function SpawnLoop(loopKey, isEnabled, getDelay, stepFn)
@@ -1143,7 +1197,7 @@ local function StartRainTrackerLoop()
 end
 
 --// 12. THEME, UNBIND, BADGES, LOGO, BLUR-FIX & HOME LAYOUT
-local Style = {
+Style = {
 	HookedHomeObjs = setmetatable({}, { __mode = "k" }),
 	HookedBindLabels = setmetatable({}, { __mode = "k" }),
 	HookedDiscordBtns = setmetatable({}, { __mode = "k" }),
@@ -1155,6 +1209,7 @@ local Style = {
 	LogoCheckStarted = false, LogoAppliedToButton = false, LogoErrorShown = false,
 	HomeHooksDone = false, CloseBtnDone = false,
 	LunaRootGui = nil, LunaMainFrame = nil, OrigMainSize = nil, IsMenuHidden = false,
+	NotifyGui = nil, NotifyHolder = nil,
 	HiddenMenuObjects = {}, LastMenuBindChange = 0, MenuToggleConn = nil,
 	AcrylicEffects = {}, AcrylicParts = {},
 	AcrylicOrigEnabled = setmetatable({}, { __mode = "k" }),
@@ -1556,7 +1611,7 @@ function Style.ApplyLogoToMenuButton(targetGui)
 		local activeAsset, reverted, updating = candidates[1], false, false
 		local function isWindowActuallyVisible()
 			if Style.IsMenuHidden or not targetBtn.Visible then return false end
-			if mainFrame and mainFrame.Parent and (not mainFrame.Visible or mainFrame.AbsoluteSize.X < 250 or mainFrame.AbsoluteSize.Y < 150) then return false end
+			if mainFrame and mainFrame.Parent and (not mainFrame.Visible or mainFrame.AbsoluteSize.X < 250 or mainFrame.AbsoluteSize.Y < 30) then return false end
 			return true
 		end
 
@@ -2226,7 +2281,7 @@ State.Window = Luna:CreateWindow({
 State.Window.Bind = Enum.KeyCode.Unknown
 Style.CollectLunaAcrylic()
 
-State.Window:CreateHomeTab({ SupportedExecutors = {}, DiscordInvite = (CleanDiscordCode ~= "" and CleanDiscordCode or "1234"), Icon = 1 })
+State.Window:CreateHomeTab({ SupportedExecutors = { "All" }, DiscordInvite = (CleanDiscordCode ~= "" and CleanDiscordCode or "1234"), Icon = 1 })
 
 local Tabs = {
 	Farming = State.Window:CreateTab({ Name = "Farming Automation", Icon = "autorenew", ImageSource = "Material", ShowTitle = false }),
@@ -2411,11 +2466,19 @@ do
 		if Style.MenuToggleConn then pcall(Style.MenuToggleConn.Disconnect, Style.MenuToggleConn); Style.MenuToggleConn = nil end
 		if Style.AcrylicEnforceConn then pcall(Style.AcrylicEnforceConn.Disconnect, Style.AcrylicEnforceConn); Style.AcrylicEnforceConn = nil end
 		Style.IsMenuHidden = false
-		pcall(Style.SetAcrylicVisible, true)
 		State.FarmLoopId += 1; State.PlaytimeLoopId += 1; State.RebirthLoopId += 1; State.SellLoopId += 1
 		State.ShopLoopId += 1; State.EggLoopId += 1; State.EquipBestLoopId += 1; State.MergeAllLoopId += 1
 		if OriginalRewardShow and type(Mods.RewardScreen) == "table" then pcall(function() Mods.RewardScreen.show = OriginalRewardShow end) end
-		pcall(Luna.Destroy, Luna)
+		Style.CollectLunaAcrylic()
+		for eff in pairs(Style.AcrylicEffects) do if eff and eff.Parent then pcall(eff.Destroy, eff) end end
+		for part in pairs(Style.AcrylicParts) do if part and part.Parent then pcall(part.Destroy, part) end end
+		if Style.NotifyGui and Style.NotifyGui.Parent then pcall(Style.NotifyGui.Destroy, Style.NotifyGui) end
+		local gui = Style.LunaRootGui or Style.FindLunaGui({ State.Window, State.StatusLabel, State.RainParagraph, State.AutoEggToggle })
+		if gui then
+			if gui:IsA("ScreenGui") then pcall(function() gui.Enabled = false end)
+			elseif gui:IsA("GuiObject") then pcall(function() gui.Visible = false end) end
+			task.delay(0.3, function() if gui and gui.Parent then pcall(function() gui.Parent = nil end) end end)
+		end
 	end })
 	State.StatusLabel = t:CreateLabel({ Text = "Status: Ready", Style = 2 })
 end
