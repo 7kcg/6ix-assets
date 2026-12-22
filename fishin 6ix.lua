@@ -698,15 +698,56 @@ local function UnstuckCastCamera()
 	if not (Settings.InstantFish or Settings.AutoFarm) then DestroyCastPlatform() end
 end
 
-local function GetCastSpotCFrame()
-	local map = workspace:FindFirstChild("Map"); local sp = map and map:FindFirstChild("Spawn")
-	local ledge = sp and sp:FindFirstChild("LaunchLedge"); local cl = ledge and ledge:FindFirstChild("CastLine")
+local function FindNearestCastLine(maxDist)
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local refPos = hrp and hrp.Position or nil
+	local map = workspace:FindFirstChild("Map")
+	if not map then return nil end
+
+	local candidates = {}
+	local sp = map:FindFirstChild("Spawn")
+	local spLedge = sp and sp:FindFirstChild("LaunchLedge")
+	local spCl = spLedge and spLedge:FindFirstChild("CastLine")
+	if spCl and spCl:IsA("BasePart") then table.insert(candidates, spCl) end
+
+	local leg = map:FindFirstChild("Legends")
+	local hub = leg and leg:FindFirstChild("Hub")
+	local bld = hub and hub:FindFirstChild("Build")
+	local lgLedge = bld and bld:FindFirstChild("LaunchLedge")
+	local lgCl = lgLedge and lgLedge:FindFirstChild("CastLine")
+	if lgCl and lgCl:IsA("BasePart") then table.insert(candidates, lgCl) end
+
+	if #candidates == 0 then
+		for _, d in ipairs(map:GetDescendants()) do
+			if d.Name == "CastLine" and d:IsA("BasePart") then
+				table.insert(candidates, d)
+			end
+		end
+	end
+
+	if #candidates == 0 then return nil end
+	if not refPos then return candidates[1] end
+
+	local best, bestD = nil, maxDist or math.huge
+	for _, cl in ipairs(candidates) do
+		local d = (cl.Position - refPos).Magnitude
+		if d < bestD then bestD = d; best = cl end
+	end
+	return best
+end
+
+local function GetCastSpotCFrame(allowFallback, maxDist)
+	local cl = FindNearestCastLine(maxDist)
 	if cl and cl:IsA("BasePart") then
 		local p = cl.Position
-		-- Fester Boden direkt bei X = -134 (hinter CastLine -129.55, Blickrichtung +X zum Wasser)
-		return CFrame.new(Vector3.new(p.X - 4.5, p.Y + 2.75, p.Z), Vector3.new(p.X + 60, p.Y + 2.75, p.Z))
+		-- Fester Boden direkt hinter CastLine, Blickrichtung +X zum Wasser
+		return CFrame.new(Vector3.new(p.X - 4.5, p.Y + 2.75, p.Z), Vector3.new(p.X + 60, p.Y + 2.75, p.Z)), true
 	end
-	return CFrame.new(Vector3.new(-134.0, 86.8, 39.35), Vector3.new(-60, 86.8, 39.35))
+	if allowFallback then
+		return CFrame.new(Vector3.new(-134.0, 86.8, 39.35), Vector3.new(-60, 86.8, 39.35)), true
+	end
+	return nil, false
 end
 
 local function GetPenCenterPosition()
@@ -739,23 +780,43 @@ local function GetMyBarPosition()
 	return Vector3.new(-169.60, 87.18, -37.22), nil
 end
 
-local function TeleportToCastSpot()
+local function TeleportToCastSpot(isManual)
+	if LocalPlayer.GameplayPaused then return false end
 	local char = LocalPlayer.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hrp then return false end
 	if hum and hum.Sit then hum.Sit = false; task.wait(0.05) end
-	local targetCF = GetCastSpotCFrame()
+
+	local maxDist = isManual and nil or 350
+	local targetCF, hasSpot = GetCastSpotCFrame(isManual == true, maxDist)
+	if not hasSpot or not targetCF then
+		-- Z. B. auf Event-Insel oder weit weg: nicht blind durch Streaming-Zonen teleportieren
+		EnsureCastPlatform(hrp.Position)
+		return true
+	end
+
+	local dist = (hrp.Position - targetCF.Position).Magnitude
+	if dist > 80 then
+		pcall(function() workspace:RequestStreamAroundAsync(targetCF.Position, 3) end)
+		if State.IsUnloaded or LocalPlayer.GameplayPaused then return false end
+	end
+
 	EnsureCastPlatform(targetCF.Position)
-	if (hrp.Position - targetCF.Position).Magnitude > 6 or hrp.Position.Y < (targetCF.Position.Y - 3) then
+	if dist > 8 or hrp.Position.Y < (targetCF.Position.Y - 3) then
 		hrp.AssemblyLinearVelocity = Vector3.zero; hrp.CFrame = targetCF; task.wait(0.1)
 	end
 	return true
 end
 
 local function TeleportToMyBar()
+	if LocalPlayer.GameplayPaused then return false end
 	local char = LocalPlayer.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hrp then return false end
 	if hum and hum.Sit then hum.Sit = false; task.wait(0.05) end
 	local barPos, barObj = GetMyBarPosition()
+	if (hrp.Position - barPos).Magnitude > 80 then
+		pcall(function() workspace:RequestStreamAroundAsync(barPos, 3) end)
+		if State.IsUnloaded or LocalPlayer.GameplayPaused then return false end
+	end
 	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.CFrame = CFrame.new(barPos + Vector3.new(0, 1.5, 0))
 	return true, barObj
 end
@@ -921,11 +982,13 @@ end
 --// Instant Fish
 local function DoInstantCatchOnce()
 	if State.IsUnloaded or not Remotes then return false, "Remotes not found" end
+	if LocalPlayer.GameplayPaused then return false, "Cooldown" end
 	local castBegin, castRemote, claimRemote, castEnd = Remotes:FindFirstChild("CastBegin"), Remotes:FindFirstChild("Cast"), Remotes:FindFirstChild("ClaimCatch"), Remotes:FindFirstChild("CastEnd")
 	if not (castBegin and castRemote and claimRemote) then return false, "Fishing remotes missing" end
 
-	SetCastGuiBlocked(true); TeleportToCastSpot()
-	if State.IsUnloaded then return false, "Unloaded" end
+	SetCastGuiBlocked(true)
+	if not TeleportToCastSpot(false) then return false, "Cooldown" end
+	if State.IsUnloaded or LocalPlayer.GameplayPaused then return false, "Cooldown" end
 	local okB, began = pcall(castBegin.InvokeServer, castBegin); if not okB or not began then return false, "Cooldown" end
 	local okC, res = pcall(castRemote.InvokeServer, castRemote, 25)
 	if not okC or type(res) ~= "table" then if castEnd then pcall(castEnd.FireServer, castEnd) end; return false, "Cast failed" end
@@ -959,7 +1022,7 @@ local function StartInstantFishLoop()
 	SetCastGuiBlocked(true)
 	SpawnLoop("FishLoopId", function() return Settings.InstantFish and not Settings.AutoFarm end, function() return Settings.CastDelay end, function()
 		local ok, reason = DoInstantCatchOnce()
-		if not ok and reason == "Cooldown" then return 0.25 end
+		if not ok and reason == "Cooldown" then return 0.35 end
 		return Settings.CastDelay
 	end)
 end
@@ -973,7 +1036,7 @@ local function StartAutoFarmLoop()
 			while not State.IsUnloaded and Settings.AutoFarm and State.FarmLoopId == myId and catchesDone < catchesGoal do
 				local ok, reason = DoInstantCatchOnce()
 				if ok then catchesDone += 1; SetFarmStatus(string.format("Fishing (%d / %d)", catchesDone, catchesGoal)); task.wait(math.max(0.05, Settings.CastDelay))
-				elseif reason == "Cooldown" then task.wait(0.25)
+				elseif reason == "Cooldown" then task.wait(0.35)
 				else task.wait(0.4) end
 			end
 			if State.IsUnloaded or not Settings.AutoFarm or State.FarmLoopId ~= myId then break end
@@ -1529,7 +1592,7 @@ do
 	}, "Toggle_InstantFish")
 	State.UIControls.CastDelay = t:CreateSlider({ Name = "Cast Delay (s)", Range = { 0.1, 3.0 }, Increment = 0.1, CurrentValue = Settings.CastDelay, Callback = function(v) Settings.CastDelay = tonumber(v) or 0.5 end }, "Slider_CastDelay")
 	State.UIControls.CatchNotify = t:CreateToggle({ Name = "Catch Notifications", CurrentValue = Settings.CatchNotify, Callback = function(v) Settings.CatchNotify = v end }, "Toggle_CatchNotify")
-	t:CreateButton({ Name = "Teleport to Cast Spot", Callback = function() TeleportToCastSpot() end })
+	t:CreateButton({ Name = "Teleport to Cast Spot", Callback = function() task.spawn(function() TeleportToCastSpot(true) end) end })
 	t:CreateButton({ Name = "Unstuck Camera", Callback = function() SetCastGuiBlocked(false); UnstuckCastCamera(); Notify("Camera", "info", "Kamera zurückgesetzt!") end })
 
 	t:CreateSection("Auto Farm")
@@ -1544,7 +1607,7 @@ do
 	State.UIControls.Auto2xBubbles = t:CreateToggle({ Name = "Auto 2x Bubbles (Safe)", CurrentValue = Settings.Auto2xBubbles, Callback = function(v) Settings.Auto2xBubbles = v; if v then Start2xBubbleLoop() else State.BubbleLoopId += 1 end end }, "Toggle_Auto2xBubbles")
 	State.UIControls.CatchesBeforeTraining = t:CreateSlider({ Name = "Catches Before Training", Range = { 5, 200 }, Increment = 5, CurrentValue = Settings.CatchesBeforeTraining, Callback = function(v) Settings.CatchesBeforeTraining = math.floor(tonumber(v) or 25) end }, "Slider_CatchesBeforeTraining")
 	State.UIControls.TrainForSeconds = t:CreateSlider({ Name = "Train For (s)", Range = { 5, 120 }, Increment = 5, CurrentValue = Settings.TrainForSeconds, Callback = function(v) Settings.TrainForSeconds = math.floor(tonumber(v) or 30) end }, "Slider_TrainForSeconds")
-	t:CreateButton({ Name = "Teleport to Your Bar", Callback = function() TeleportToMyBar() end })
+	t:CreateButton({ Name = "Teleport to Your Bar", Callback = function() task.spawn(TeleportToMyBar) end })
 end
 
 do
